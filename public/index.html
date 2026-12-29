@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Cyber Roadmap</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip" href="#list">Skip to the list</a>
+
+<div class="shell">
+  <aside class="rail">
+    <a class="mark" href="#inbox"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>Cyber Roadmap</a>
+    <label class="search"><span class="vh">Search everything</span>
+      <input id="q" type="search" placeholder="Search everything" autocomplete="off"><kbd aria-hidden="true">/</kbd>
+    </label>
+    <nav id="tabs" class="tabs" aria-label="Lists"></nav>
+    <div id="tally" class="tally" role="group" aria-label="Unread by kind"></div>
+    <button id="allRead" class="sign" type="button" hidden>Mark all read</button>
+    <div id="areas" class="areas" role="group" aria-label="Areas to show"></div>
+    <div class="foot">
+      <p id="status">Loading sources.</p>
+      <p><button id="refresh" class="link" type="button">Check sources now</button>
+         <button id="showSources" class="link" type="button">See all sources</button>
+         <button id="theme" class="link" type="button">Dark theme</button></p>
+    </div>
+  </aside>
+
+  <main id="list" class="list" tabindex="-1">
+    <div class="skel" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  </main>
+  <aside id="pane" class="pane" aria-live="polite" aria-label="Selected item"></aside>
+</div>
+
+<div id="pickbar" class="pickbar" role="region" aria-label="Selected rows" hidden></div>
+<dialog id="sources" aria-label="Sources"></dialog>
+<dialog id="mail" aria-label="Email items"></dialog>
+<script src="app.js" defer></script>
+</body>
+</html>

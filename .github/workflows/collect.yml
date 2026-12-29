@@ -1,0 +1,35 @@
+name: Collect feed
+
+# Reads Microsoft's public roadmap, release notes and blogs and commits
+# public/feed.json when something changed. Cloudflare Pages redeploys on the push.
+
+on:
+  schedule:
+    - cron: '23 */2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: collect
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/collect.mjs
+      - name: Commit the feed if it changed
+        run: |
+          if git diff --quiet -- public/feed.json; then exit 0; fi
+          git config user.name "feed-bot"
+          git config user.email "feed-bot@users.noreply.github.com"
+          git add public/feed.json
+          git commit -m "Update feed"
+          git push
