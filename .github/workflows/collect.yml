@@ -2,6 +2,12 @@ name: Collect feed
 
 # Reads Microsoft's public roadmap, release notes and blogs and commits
 # public/feed.json when something changed. Cloudflare Pages redeploys on the push.
+#
+# This job holds a token that can push to main, and a push publishes the site, so
+# the actions it runs are pinned to a commit, not a tag that can be moved. The repo
+# is set to refuse unpinned actions and any action not published by GitHub
+# (Settings > Actions > General). To update one, change the hash and the version
+# comment together.
 
 on:
   schedule:
@@ -20,16 +26,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false
       - run: node scripts/collect.mjs
+        env:
+          # A run started by hand always writes the feed, so the page shows the new check time.
+          FEED_FORCE: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
       - name: Commit the feed if it changed
         run: |
           if git diff --quiet -- public/feed.json; then exit 0; fi
-          git config user.name "feed-bot"
-          git config user.email "feed-bot@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add public/feed.json
           git commit -m "Update feed"
           git push

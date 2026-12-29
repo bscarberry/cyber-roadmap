@@ -19,11 +19,11 @@ remote() { ssh -o BatchMode=yes -o ConnectTimeout=15 "$HOST" "$@"; }
 
 echo "==> syncing project files to $HOST:$REMOTE_DIR"
 remote "mkdir -p '$REMOTE_DIR'"
-tar -C "$PROJECT_ROOT" --exclude=.git --exclude=.claude --exclude=data -czf - . \
+tar -C "$PROJECT_ROOT" --exclude=.git --exclude=.claude --exclude=data --exclude=.wrangler --exclude='.env*' -czf - . \
   | remote "tar -C '$REMOTE_DIR' -xzf -"
 
-echo "==> docker compose up"
-remote "cd '$REMOTE_DIR' && docker compose up -d --build"
+echo "==> docker compose build (pulling the current base image) and up"
+remote "cd '$REMOTE_DIR' && docker compose build --pull && docker compose up -d"
 
 echo "==> edge proxy entry"
 remote "bash -s" <<'REMOTE'

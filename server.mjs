@@ -1,6 +1,10 @@
 // The Docker host for the site: serves public/, keeps the feed fresh, remembers it
-// across restarts. On Cloudflare Pages this file is replaced by a Pages Function
-// plus a scheduled Worker; src/ and public/ move over unchanged (see README).
+// across restarts. The public copy on Cloudflare Pages has no server: there a GitHub
+// Action runs scripts/collect.mjs and commits public/feed.json (see README).
+//
+// This process never parses what Microsoft sends. That happens in short-lived child
+// processes with a time and memory limit (host/isolate.mjs), so a bad page cannot
+// stall or sink the site.
 
 import http from 'node:http';
 import fs from 'node:fs/promises';
@@ -8,6 +12,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { collect } from './src/collect.mjs';
+import { isolatedParse } from './host/isolate.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -16,6 +21,8 @@ const FEED_FILE = path.join(DATA_DIR, 'feed.json');
 const PORT = +(process.env.PORT || 8080);
 const REFRESH_MIN = Math.max(10, +(process.env.REFRESH_MINUTES || 60));
 const MANUAL_GAP_MS = 2 * 60 * 1000;
+const MAX_FEED_BYTES = 5e6;   // today's feed is under 0.5 MB
+const parse = isolatedParse();
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.svg': 'image/svg+xml', '.json': 'application/json', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
@@ -38,11 +45,13 @@ async function refresh() {
     lastRun = Date.now();
     nextRun = lastRun + REFRESH_MIN * 60000;
     try {
-      const next = await collect(feed);
+      const next = await collect(feed, { parse });
+      const json = JSON.stringify(next);
+      if (json.length > MAX_FEED_BYTES) throw new Error(`new feed is ${json.length} bytes; keeping the last one`);
       setFeed(next);
       await fs.mkdir(DATA_DIR, { recursive: true });
       const tmp = `${FEED_FILE}.tmp`;
-      await fs.writeFile(tmp, JSON.stringify(next));
+      await fs.writeFile(tmp, json);
       await fs.rename(tmp, FEED_FILE);
       const bad = next.sources.filter((s) => !s.ok).map((s) => s.id);
       console.log(`${next.generatedAt} refreshed: ${next.items.length} items${bad.length ? `, failed: ${bad.join(', ')}` : ''}`);

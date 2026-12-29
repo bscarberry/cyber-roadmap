@@ -94,7 +94,7 @@ function dcol(i, v) {
 
 function row(i, v) {
   const st = stat(i, v), a = AREAS[i.area] || ['?', ''];
-  return `<li class="item"><label class="ck"><input type="checkbox" data-pick="${esc(i.id)}"${state.picked.has(i.id) ? ' checked' : ''}><span class="vh">Select: ${esc(i.title)}</span></label><button type="button" class="row${isUnread(i) ? ' unread' : ''}${state.sel === i.id ? ' sel' : ''}" data-id="${esc(i.id)}" data-area="${esc(i.area)}"><span class="u"></span><span class="t">${esc(i.title)}</span><span class="d">${esc(dcol(i, v))}</span><span class="m"><span class="g" title="${esc(a[1])}">${a[0]}</span><span class="p">${esc(i.product)}</span><span class="s${st.hot ? ' hot' : ''}">${esc(st.text)}</span>${state.saved[i.id] ? '<span class="star" title="Saved">★ Saved</span>' : ''}</span></button></li>`;
+  return `<li class="item"><label class="ck"><input type="checkbox" data-pick="${esc(i.id)}"${state.picked.has(i.id) ? ' checked' : ''}><span class="vh">Select: ${esc(i.title)}</span></label><button type="button" class="row${isUnread(i) ? ' unread' : ''}${state.sel === i.id ? ' sel' : ''}" data-id="${esc(i.id)}" data-area="${esc(i.area)}"><span class="u"></span><span class="t">${esc(i.title)}</span><span class="d">${esc(dcol(i, v))}</span><span class="m"><span class="g" title="${esc(a[1])}">${esc(a[0])}</span><span class="p">${esc(i.product)}</span><span class="s${st.hot ? ' hot' : ''}">${esc(st.text)}</span>${state.saved[i.id] ? '<span class="star" title="Saved">★ Saved</span>' : ''}</span></button></li>`;
 }
 
 function group(key, title, items, v, { cls = '', limit = 40 } = {}) {
@@ -224,7 +224,7 @@ function drawPane() {
   const a = AREAS[i.area] || ['?', ''];
   const where = { release: `Release notes, ${i.period}`, planned: 'In-development list', roadmap: 'Microsoft 365 roadmap', post: i.author ? `${i.sourceName}, by ${i.author}` : i.sourceName }[i.kind];
   let flags = '';
-  if (i.phase) flags += `<span class="flag${i.phase === 'retire' || i.phase === 'change' ? ' hot' : ''}">${i.status === 'Cancelled' ? 'Cancelled' : PHASE[i.phase]}</span>`;
+  if (i.phase) flags += `<span class="flag${i.phase === 'retire' || i.phase === 'change' ? ' hot' : ''}">${esc(i.status === 'Cancelled' ? 'Cancelled' : PHASE[i.phase])}</span>`;
   if (i.kind === 'release' && !i.phase) flags += '<span class="flag">Released</span>';
   if (i.kind === 'planned') flags += '<span class="flag">In development</span>';
   let track = '';
@@ -239,10 +239,10 @@ function drawPane() {
   if (i.platforms?.length) facts.push(`Applies to: ${i.platforms.join(', ')}.`);
   const open = { release: 'Open the release note', planned: 'Open on Microsoft Learn', roadmap: 'Open the roadmap entry', post: 'Read the post' }[i.kind];
   pane.innerHTML = `<article class="card" data-area="${esc(i.area)}">
-<div class="top"><span class="g">${a[0]}</span><span>${esc(i.product)}</span><span class="where">${esc(where)}</span><button type="button" class="btn back" data-act="back">Back</button></div>
+<div class="top"><span class="g">${esc(a[0])}</span><span>${esc(i.product)}</span><span class="where">${esc(where)}</span><button type="button" class="btn back" data-act="back">Back</button></div>
 <h2>${esc(i.title)}</h2>${flags ? `<div class="flags">${flags}</div>` : ''}${track}
 ${i.summary ? `<p>${esc(i.summary)}</p>` : ''}${facts.length ? `<p class="facts">${esc(facts.join(' '))}</p>` : ''}
-<div class="acts">${safeUrl(i.url) ? `<a class="act main" href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">${open} <kbd>O</kbd></a>` : ''}${
+<div class="acts">${safeUrl(i.url) ? `<a class="act main" href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">${esc(open)} <kbd>O</kbd></a>` : ''}${
   safeUrl(i.more) ? `<a class="act" href="${esc(i.more)}" target="_blank" rel="noopener noreferrer">Related documentation</a>` : ''}
 <button type="button" class="act" data-act="save">${state.saved[i.id] ? 'Remove from Saved' : 'Save'} <kbd>S</kbd></button>
 <button type="button" class="act" data-act="email">Email <kbd>E</kbd></button>
@@ -390,7 +390,7 @@ function closeSheet() { $('#pane').classList.remove('open'); document.body.class
 function showSources() {
   const d = $('#sources');
   d.innerHTML = `<button type="button" class="btn close" data-close>Close</button><h2>Sources</h2><table><thead><tr><th>Source</th><th>Type</th><th>Items</th><th>Last answered</th></tr></thead><tbody>${
-    state.feed.sources.map((s) => `<tr><td>${safeUrl(s.url) ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.name)}</a>` : esc(s.name)}</td><td>${esc(s.kind)}</td><td>${s.count}</td><td class="${s.ok ? '' : 'bad'}">${s.ok ? clock(s.lastOk) : `Failed: ${esc(s.error)}`}</td></tr>`).join('')}</tbody></table>`;
+    state.feed.sources.map((s) => `<tr><td>${safeUrl(s.url) ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.name)}</a>` : esc(s.name)}</td><td>${esc(s.kind)}</td><td>${esc(s.count)}</td><td class="${s.ok ? '' : 'bad'}">${s.ok ? clock(s.lastOk) : `Failed: ${esc(s.error)}`}</td></tr>`).join('')}</tbody></table>`;
   d.showModal();
 }
 

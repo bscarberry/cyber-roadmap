@@ -1,18 +1,23 @@
 // Fetch every source and fold the result into one feed. Uses only fetch and plain
-// JS, so the same function can run on a schedule in a Cloudflare Worker.
+// JS, so the same function runs under Node, in a GitHub Action or in a Worker.
 //
 // `prev` is the feed from the last run. It is what makes "new" mean something:
 // an item we have not seen before is dated now, and a source that fails keeps the
 // items it had.
+//
+// Fetching happens here; turning the text into items happens in items.mjs, through
+// `parse`. By default that is a direct call. A host that can run the parsers where
+// it can stop them passes its own (see host/isolate.mjs).
 
-import { AREAS, DOCS, BLOGS, ROADMAP, areaFor } from './sources.mjs';
-import { parseDoc, parseRss, parseTarget, htmlToText, clip, hash, slug, phaseOf } from './parse.mjs';
+import { AREAS, DOCS, BLOGS, ROADMAP } from './sources.mjs';
+import { JOBS } from './items.mjs';
 
-const DAY = 864e5;
 const UA = 'roadmap-tracker/1.0';
-const KEEP_RELEASE_DAYS = 200;
-const KEEP_POST_DAYS = 75;
-const KEEP_LAUNCHED_DAYS = 120;
+// The largest file today is the roadmap at 3.5 MB; pages and blogs are under 0.5 MB.
+const MAX_ROADMAP_BYTES = 16e6;
+const MAX_PAGE_BYTES = 4e6;
+
+const inline = async (job, args) => JOBS[job](...args);
 
 async function get(url, accept, fetchImpl) {
   const res = await fetchImpl(url, {
@@ -24,95 +29,52 @@ async function get(url, accept, fetchImpl) {
   return res;
 }
 
-async function fromDoc(src, fetchImpl, now) {
+// The body as text, refusing anything over `max` bytes rather than reading on.
+async function readText(res, max) {
+  const tooLarge = () => new Error(`response was larger than ${Math.round(max / 1e6)} MB`);
+  if (+res.headers.get('content-length') > max) throw tooLarge();
+  if (!res.body?.getReader) {
+    const text = await res.text();
+    if (text.length > max) throw tooLarge();
+    return text;
+  }
+  const reader = res.body.getReader(), decoder = new TextDecoder();
+  let text = '', size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) { await reader.cancel().catch(() => {}); throw tooLarge(); }
+    text += decoder.decode(value, { stream: true });
+  }
+  return text + decoder.decode();
+}
+
+async function fromDoc(src, fetchImpl, now, parse) {
   const res = await get(src.url, 'text/markdown', fetchImpl);
   if (!/markdown/i.test(res.headers.get('content-type') || '')) throw new Error('page did not come back as Markdown');
-  const parsed = parseDoc(await res.text(), src);
-  if (!parsed.length) throw new Error('no items found; the page layout may have changed');
-  return parsed
-    .filter((p) => !p.period || p.period.end >= now - KEEP_RELEASE_DAYS * DAY)
-    .map((p) => ({
-      id: `${src.id}-${hash(`${slug(p.title)}|${p.period?.label || ''}`)}`,
-      kind: p.period ? 'release' : 'planned',
-      source: src.id, sourceName: src.name, product: src.product,
-      area: src.id.startsWith('intune') && /device security|endpoint security/i.test(p.category || '') ? 'endpoint' : src.area,
-      title: p.title, summary: p.summary, url: p.url, more: p.more,
-      category: p.category, platforms: p.platforms, phase: p.phase,
-      period: p.period?.label,
-      periodStart: p.period ? new Date(p.period.start).toISOString() : undefined,
-      exact: p.period?.exact || p.period?.week || undefined,
-    }));
+  return parse('doc', [await readText(res, MAX_PAGE_BYTES), src.id, now]);
 }
 
-async function fromBlog(src, fetchImpl, now) {
+async function fromBlog(src, fetchImpl, now, parse) {
   const res = await get(src.url, 'application/rss+xml, application/xml, text/xml', fetchImpl);
-  const posts = parseRss(await res.text());
-  if (!posts.length) throw new Error('feed had no posts');
-  const out = [];
-  for (const p of posts) {
-    const when = Date.parse(p.date);
-    if (!p.title || !/^https:\/\//.test(p.link) || !Number.isFinite(when)) continue;
-    if (when < now - KEEP_POST_DAYS * DAY) continue;
-    const text = `${p.title} ${p.categories.join(' ')} ${p.description.slice(0, 600)}`;
-    if (src.match && !src.match.test(text)) continue;
-    out.push({
-      id: `${src.id}-${hash(p.link)}`,
-      kind: 'post',
-      source: src.id, sourceName: src.name, product: src.product,
-      area: src.sort ? areaFor(`${p.title} ${p.categories.join(' ')}`, src.area) : src.area,
-      title: clip(p.title, 200), summary: clip(p.description, 600), url: p.link,
-      author: p.author || undefined,
-      phase: phaseOf(p.title),
-      date: new Date(when).toISOString(),
-    });
-  }
-  return out;
+  return parse('blog', [await readText(res, MAX_PAGE_BYTES), src.id, now]);
 }
 
-async function fromRoadmap(fetchImpl, now) {
+async function fromRoadmap(fetchImpl, now, parse) {
   const res = await get(ROADMAP.url, 'application/json', fetchImpl);
-  const rows = await res.json();
-  if (!Array.isArray(rows) || !rows.length) throw new Error('roadmap came back empty');
-  const out = [];
-  for (const r of rows) {
-    const products = (r.tagsContainer?.products || []).map((t) => t.tagName);
-    const ours = products.find((p) => ROADMAP.products.test(p));
-    if (!ours) continue;
-    const modified = Date.parse(`${r.modified}Z`), created = Date.parse(`${r.created}Z`);
-    if (r.status === 'Launched' && modified < now - KEEP_LAUNCHED_DAYS * DAY) continue;
-    const product = ours.replace(/^Microsoft (365 )?/, '').replace(/^Defender$/, 'Defender XDR');
-    const fallback = /intune/i.test(ours) ? 'mgmt' : /entra|identity/i.test(ours) ? 'identity' : /endpoint/i.test(ours) ? 'endpoint' : 'xdr';
-    const phases = (r.tagsContainer?.releasePhase || []).map((t) => t.tagName).join(' ');
-    out.push({
-      id: `rm-${r.id}`,
-      kind: 'roadmap',
-      source: ROADMAP.id, sourceName: ROADMAP.name, product,
-      area: /intune|entra/i.test(ours) ? fallback : areaFor(r.title, fallback),
-      title: clip(String(r.title).replace(/^Microsoft (Intune|Entra[^:]*|Defender[^:]*):\s*/i, ''), 200),
-      summary: clip(htmlToText(r.description || ''), 900),
-      url: ROADMAP.link(r.id),
-      more: /^https:\/\//.test(r.moreInfoLink || '') ? r.moreInfoLink : undefined,
-      status: r.status,
-      phase: r.status === 'Cancelled' ? 'retire' : phaseOf(r.title, /preview/i.test(phases) && !/general/i.test(phases) ? 'preview' : ''),
-      target: parseTarget(r.publicDisclosureAvailabilityDate) || undefined,
-      previewTarget: parseTarget(r.publicPreviewDate) || undefined,
-      platforms: (r.tagsContainer?.platforms || []).map((t) => t.tagName).slice(0, 8),
-      added: Math.abs(modified - created) < DAY || undefined,
-      date: new Date(Number.isFinite(modified) ? modified : now).toISOString(),
-    });
-  }
-  return out;
+  return parse('roadmap', [await readText(res, MAX_ROADMAP_BYTES), now]);
 }
 
-export async function collect(prev, { now = Date.now(), fetchImpl = fetch } = {}) {
+export async function collect(prev, { now = Date.now(), fetchImpl = fetch, parse = inline } = {}) {
   const nowIso = new Date(now).toISOString();
   const prevById = new Map((prev?.items || []).map((i) => [i.id, i]));
   const prevSources = new Map((prev?.sources || []).map((s) => [s.id, s]));
 
   const jobs = [
-    ...DOCS.map((s) => ({ src: s, kind: 'Release notes', run: () => fromDoc(s, fetchImpl, now) })),
-    ...BLOGS.map((s) => ({ src: s, kind: 'Blog', run: () => fromBlog(s, fetchImpl, now) })),
-    { src: ROADMAP, kind: 'Roadmap', run: () => fromRoadmap(fetchImpl, now) },
+    ...DOCS.map((s) => ({ src: s, kind: 'Release notes', run: () => fromDoc(s, fetchImpl, now, parse) })),
+    ...BLOGS.map((s) => ({ src: s, kind: 'Blog', run: () => fromBlog(s, fetchImpl, now, parse) })),
+    { src: ROADMAP, kind: 'Roadmap', run: () => fromRoadmap(fetchImpl, now, parse) },
   ];
   const results = await Promise.allSettled(jobs.map((j) => j.run()));
 

@@ -13,6 +13,8 @@ services:
       - roadmap-data:/data    # the last feed, so "new since last time" survives restarts
     networks: [edge]
     read_only: true
+    mem_limit: 768m     # the server plus two parser processes at their own limits stay well under this
+    pids_limit: 256
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

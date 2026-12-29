@@ -1,8 +1,11 @@
-FROM node:24-bookworm
+# Slim image: Node and little else. deploy.sh builds with --pull, so each deploy
+# picks up the newest Node 24 security release.
+FROM node:24-bookworm-slim
 ENV NODE_ENV=production DATA_DIR=/data PORT=8080
 WORKDIR /srv
 COPY server.mjs ./
 COPY src ./src
+COPY host ./host
 COPY public ./public
 RUN mkdir /data && chown node:node /data
 USER node
